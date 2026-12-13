@@ -14,6 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,20 +35,28 @@ jobs:
           SETTINGS=$(find _build -maxdepth 3 -name 'settings.gradle*' | head -1)
           echo "PROJECT_DIR=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
+      - name: Gradle settings for CI
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/gradle.properties << 'PROPS'
+          org.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g --add-opens jdk.compiler/com.sun.tools.javac.model=ALL-UNNAMED
+          kotlin.daemon.jvmargs=-Xmx2g
+          org.gradle.parallel=true
+          org.gradle.workers.max=4
+          PROPS
+
       - name: Build release APK
+        shell: bash
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           chmod +x gradlew
-          if ! ./gradlew assembleRelease --no-daemon --console=plain > build.log 2>&1; then
+          ./gradlew assembleRelease --no-daemon --console=plain 2>&1 | tee build.log || {
             echo "===== BUILD FAILED: ERROR SUMMARY ====="
             grep -n -A25 "What went wrong" build.log | head -80 || true
             echo "===== ERROR LINES ====="
             grep -n -E "^e: |error:|FAILURE|Could not|not found" build.log | head -40 || true
-            echo "===== LAST 40 LINES ====="
-            tail -40 build.log
             exit 1
-          fi
-          tail -5 build.log
+          }
 
       - name: Prepare APK
         working-directory: ${{ env.PROJECT_DIR }}
